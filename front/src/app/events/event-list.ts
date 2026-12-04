@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { forkJoin } from 'rxjs';
 import { EventItem, EventService } from './event.service';
 
 @Component({
@@ -19,7 +20,15 @@ import { EventItem, EventService } from './event.service';
             <h2>{{ event.title }}</h2>
             <p>{{ event.startsAt | date: 'EEEE d MMMM y, HH:mm' }} · {{ event.location }}</p>
             <p class="muted">Jauge : {{ event.capacity }} places</p>
-            <!-- Ticket 1 : bouton « S'inscrire » + places restantes -->
+            <p class="muted">Places restantes : {{ event.remainingPlaces }}</p>
+            <div class="statuses">
+              @if (event.remainingPlaces === 0) {
+                <span class="status status-complete">Complet</span>
+              }
+              @if (registeredEventIds().has(event.id)) {
+                <span class="status status-registered">Inscrit</span>
+              }
+            </div>
           </li>
         } @empty {
           <li>Aucun événement pour le moment.</li>
@@ -30,13 +39,19 @@ import { EventItem, EventService } from './event.service';
 })
 export class EventList {
   protected readonly events = signal<EventItem[] | null>(null);
+  protected readonly registeredEventIds = signal<ReadonlySet<number>>(new Set());
   protected readonly error = signal<string | null>(null);
 
   constructor() {
-    inject(EventService)
-      .list()
-      .subscribe({
-        next: (events) => this.events.set(events),
+    const eventService = inject(EventService);
+    forkJoin({
+      events: eventService.list(),
+      registrations: eventService.myRegistrations(),
+    }).subscribe({
+        next: ({ events, registrations }) => {
+          this.events.set(events);
+          this.registeredEventIds.set(new Set(registrations.map(({ eventId }) => eventId)));
+        },
         error: () =>
           this.error.set("Impossible de charger les événements. L'API est-elle démarrée ?"),
       });
