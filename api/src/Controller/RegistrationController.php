@@ -19,6 +19,28 @@ use Symfony\Component\Security\Http\Attribute\IsGranted;
 #[IsGranted('ROLE_USER')]
 final class RegistrationController extends AbstractController
 {
+    #[Route('/api/me/registrations', name: 'my_registrations', methods: ['GET'])]
+    public function myRegistrations(
+        EntityManagerInterface $entityManager,
+        #[CurrentUser] User $user,
+    ): JsonResponse {
+        $registrations = $entityManager->getRepository(Registration::class)->findBy(
+            ['user' => $user],
+            ['createdAt' => 'DESC'],
+        );
+
+        return new JsonResponse(array_map(
+            static fn (Registration $registration): array => [
+                'id' => $registration->getId(),
+                'eventId' => $registration->getEvent()->getId(),
+                'eventTitle' => $registration->getEvent()->getTitle(),
+                'startsAt' => $registration->getEvent()->getStartsAt()?->format(DATE_ATOM),
+                'createdAt' => $registration->getCreatedAt()->format(DATE_ATOM),
+            ],
+            $registrations,
+        ));
+    }
+
     #[Route('/api/events/{eventId<\d+>}/registrations', name: 'event_register', methods: ['POST'])]
     public function register(
         int $eventId,

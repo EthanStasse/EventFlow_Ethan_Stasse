@@ -28,6 +28,43 @@ final class RegistrationTest extends ApiTestCase
         self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
     }
 
+    public function testUserCanOnlyListTheirOwnRegistrations(): void
+    {
+        $alice = $this->createUser('alice@eventflow.test');
+        $bob = $this->createUser('bob@eventflow.test');
+        $aliceEvent = (new Event())
+            ->setTitle('Événement Alice')
+            ->setLocation('Salle 101')
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $bobEvent = (new Event())
+            ->setTitle('Événement Bob')
+            ->setLocation('Salle 102')
+            ->setStartsAt(new \DateTimeImmutable('+2 weeks'));
+        $this->em->persist($aliceEvent);
+        $this->em->persist($bobEvent);
+        $aliceRegistration = (new Registration())->setUser($alice)->setEvent($aliceEvent);
+        $this->em->persist($aliceRegistration);
+        $this->em->persist((new Registration())->setUser($bob)->setEvent($bobEvent));
+        $this->em->flush();
+
+        $response = $this->createAuthenticatedClient('alice@eventflow.test')
+            ->request('GET', '/api/me/registrations');
+
+        $this->assertResponseIsSuccessful();
+        $registrations = $response->toArray();
+        self::assertCount(1, $registrations);
+        self::assertSame($aliceRegistration->getId(), $registrations[0]['id']);
+        self::assertSame($aliceEvent->getId(), $registrations[0]['eventId']);
+        self::assertSame('Événement Alice', $registrations[0]['eventTitle']);
+    }
+
+    public function testAnonymousUserCannotListRegistrations(): void
+    {
+        static::createClient()->request('GET', '/api/me/registrations');
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
+    }
+
     public function testUserCannotRegisterTwiceForSameEvent(): void
     {
         $user = $this->createUser('alice@eventflow.test');
