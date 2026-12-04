@@ -2,6 +2,7 @@
 
 namespace App\Entity;
 
+use ApiPlatform\Metadata\ApiProperty;
 use ApiPlatform\Metadata\ApiResource;
 use ApiPlatform\Metadata\Delete;
 use ApiPlatform\Metadata\Get;
@@ -9,6 +10,8 @@ use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
 use App\Repository\EventRepository;
+use Doctrine\Common\Collections\ArrayCollection;
+use Doctrine\Common\Collections\Collection;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -30,6 +33,11 @@ use Symfony\Component\Validator\Constraints as Assert;
 )]
 class Event
 {
+    /** @var Collection<int, Registration> */
+    #[ORM\OneToMany(mappedBy: 'event', targetEntity: Registration::class, fetch: 'EXTRA_LAZY')]
+    #[ApiProperty(readable: false, writable: false)]
+    private Collection $registrations;
+
     #[ORM\Id]
     #[ORM\GeneratedValue]
     #[ORM\Column]
@@ -55,6 +63,11 @@ class Event
     #[ORM\Column]
     #[Assert\Positive]
     private int $capacity = 50;
+
+    public function __construct()
+    {
+        $this->registrations = new ArrayCollection();
+    }
 
     public function getId(): ?int
     {
@@ -119,5 +132,23 @@ class Event
         $this->capacity = $capacity;
 
         return $this;
+    }
+
+    #[ApiProperty(readable: true, writable: false)]
+    public function getRemainingPlaces(): int
+    {
+        return max(0, $this->capacity - $this->registrations->count());
+    }
+
+    public function addRegistration(Registration $registration): void
+    {
+        if (!$this->registrations->contains($registration)) {
+            $this->registrations->add($registration);
+        }
+    }
+
+    public function removeRegistration(Registration $registration): void
+    {
+        $this->registrations->removeElement($registration);
     }
 }

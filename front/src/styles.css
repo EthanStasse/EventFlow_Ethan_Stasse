@@ -91,3 +91,27 @@ button:disabled {
 .error {
   color: #b42318;
 }
+
+.statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.status {
+  display: inline-flex;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.status-complete {
+  color: #b42318;
+  background: #fee4e2;
+}
+
+.status-registered {
+  color: #067647;
+  background: #dcfae6;
+}
