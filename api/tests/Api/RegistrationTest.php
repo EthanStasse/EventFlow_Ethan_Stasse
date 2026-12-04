@@ -65,6 +65,51 @@ final class RegistrationTest extends ApiTestCase
         $this->assertResponseStatusCodeSame(Response::HTTP_UNAUTHORIZED);
     }
 
+    public function testUserCanCancelTheirRegistrationAndFreeThePlace(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Atelier complet')
+            ->setLocation('Salle 101')
+            ->setCapacity(1)
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $registration = (new Registration())->setUser($user)->setEvent($event);
+        $this->em->persist($registration);
+        $this->em->flush();
+
+        $client = $this->createAuthenticatedClient('alice@eventflow.test');
+        $client->request('DELETE', '/api/me/registrations/'.$registration->getId());
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_NO_CONTENT);
+        self::assertCount(0, $this->em->getRepository(Registration::class)->findBy(['event' => $event]));
+
+        $client->request('GET', '/api/events/'.$event->getId());
+
+        $this->assertResponseIsSuccessful();
+        $this->assertJsonContains(['remainingPlaces' => 1]);
+    }
+
+    public function testUserCannotCancelAnotherUsersRegistration(): void
+    {
+        $alice = $this->createUser('alice@eventflow.test');
+        $bob = $this->createUser('bob@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Événement Bob')
+            ->setLocation('Salle 101')
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $registration = (new Registration())->setUser($bob)->setEvent($event);
+        $this->em->persist($registration);
+        $this->em->flush();
+
+        $this->createAuthenticatedClient('alice@eventflow.test')
+            ->request('DELETE', '/api/me/registrations/'.$registration->getId());
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+        self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $bob, 'event' => $event]));
+    }
+
     public function testUserCannotRegisterTwiceForSameEvent(): void
     {
         $user = $this->createUser('alice@eventflow.test');

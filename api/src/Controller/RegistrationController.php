@@ -41,6 +41,28 @@ final class RegistrationController extends AbstractController
         ));
     }
 
+    #[Route('/api/me/registrations/{registrationId<\d+>}', name: 'cancel_my_registration', methods: ['DELETE'])]
+    public function cancelMyRegistration(
+        int $registrationId,
+        EntityManagerInterface $entityManager,
+        #[CurrentUser] User $user,
+    ): Response {
+        $registration = $entityManager->getRepository(Registration::class)->findOneBy([
+            'id' => $registrationId,
+            'user' => $user,
+        ]);
+
+        if (null === $registration) {
+            throw new NotFoundHttpException('Inscription introuvable.');
+        }
+
+        $registration->getEvent()->removeRegistration($registration);
+        $entityManager->remove($registration);
+        $entityManager->flush();
+
+        return new Response(null, Response::HTTP_NO_CONTENT);
+    }
+
     #[Route('/api/events/{eventId<\d+>}/registrations', name: 'event_register', methods: ['POST'])]
     public function register(
         int $eventId,

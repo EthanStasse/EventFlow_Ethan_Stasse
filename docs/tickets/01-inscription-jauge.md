@@ -13,8 +13,8 @@
 - [x] Quand la jauge (`capacity`) est atteinte, l'inscription est refusée avec un message clair.
 - [x] Chaque événement expose son nombre de **places restantes** dans `GET /api/events` et `GET /api/events/{id}`.
 - [x] Un utilisateur peut consulter **ses** inscriptions, mais pas celles des autres.
-- [ ] Un utilisateur peut annuler son inscription, ce qui libère la place.
-- [ ] Un événement passé n'accepte plus d'inscription.
+- [x] Un utilisateur peut annuler son inscription, ce qui libère la place.
+- [x] Un événement passé n'accepte plus d'inscription.
 
 ### Concurrence (le cœur du ticket)
 
