@@ -19,10 +19,33 @@ final class RegistrationTest extends ApiTestCase
         $this->em->flush();
 
         $this->createAuthenticatedClient('alice@eventflow.test')
-            ->request('POST', '/api/events/'.$event->getId().'/registrations');
+            ->request('POST', '/api/events/'.$event->getId().'/registrations', [
+                'headers' => ['Accept' => '*/*'],
+            ]);
 
         $this->assertResponseStatusCodeSame(Response::HTTP_CREATED);
         $this->assertJsonContains(['eventId' => $event->getId()]);
+        self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
+    }
+
+    public function testUserCannotRegisterTwiceForSameEvent(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Soirée test')
+            ->setLocation('Salle 101')
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->persist((new Registration())->setUser($user)->setEvent($event));
+        $this->em->flush();
+
+        $this->createAuthenticatedClient('alice@eventflow.test')
+            ->request('POST', '/api/events/'.$event->getId().'/registrations', [
+                'headers' => ['Accept' => '*/*'],
+            ]);
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_CONFLICT);
+        $this->assertJsonContains(['detail' => 'Vous êtes déjà inscrit à cet événement.']);
         self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
     }
 

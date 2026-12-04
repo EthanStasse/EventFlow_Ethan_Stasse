@@ -38,6 +38,18 @@ final class RegistrationController extends AbstractController
             throw new ConflictHttpException('Cet événement a déjà commencé.');
         }
 
+        $existingRegistration = $entityManager->getRepository(Registration::class)->findOneBy([
+            'user' => $user,
+            'event' => $event,
+        ]);
+
+        if (null !== $existingRegistration) {
+            return new JsonResponse(
+                ['detail' => 'Vous êtes déjà inscrit à cet événement.'],
+                Response::HTTP_CONFLICT,
+            );
+        }
+
         $registration = (new Registration())
             ->setUser($user)
             ->setEvent($event);
