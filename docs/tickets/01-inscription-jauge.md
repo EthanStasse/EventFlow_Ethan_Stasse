@@ -25,7 +25,7 @@
 ### Front
 
 - [x] La liste affiche les places restantes, ainsi qu'un état « Complet » et « Inscrit ».
-- [ ] Un bouton « S'inscrire » ou « Annuler » met la liste à jour sans recharger la page.
+- [x] Un bouton « S'inscrire » ou « Annuler » met la liste à jour sans recharger la page.
 - [ ] Les erreurs de l'API (complet, déjà inscrit...) sont affichées lisiblement.
 
 ### Tests

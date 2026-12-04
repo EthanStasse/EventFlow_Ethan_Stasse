@@ -16,7 +16,7 @@ describe('EventList', () => {
 
   afterEach(() => httpTesting.verify());
 
-  it('affiche les places restantes et les états complet et inscrit', () => {
+  it('affiche les places restantes, les états et met à jour la liste après inscription ou annulation', () => {
     const fixture = TestBed.createComponent(EventList);
 
     httpTesting.expectOne('/api/events').flush({
@@ -59,5 +59,32 @@ describe('EventList', () => {
     expect(text).toContain('Places restantes : 2');
     expect(text).toContain('Complet');
     expect(text).toContain('Inscrit');
+
+    const concertCard = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '.card',
+    )[1] as HTMLElement;
+    const registerButton = concertCard.querySelector('button') as HTMLButtonElement;
+    expect(registerButton.textContent).toContain("S'inscrire");
+    registerButton.click();
+
+    httpTesting.expectOne({ method: 'POST', url: '/api/events/2/registrations' }).flush({
+      id: 11,
+      eventId: 2,
+      createdAt: '2026-12-04T10:01:00+00:00',
+    });
+    fixture.detectChanges();
+
+    expect(concertCard.textContent).toContain('Places restantes : 1');
+    expect(concertCard.textContent).toContain('Inscrit');
+    const cancelButton = concertCard.querySelector('button') as HTMLButtonElement;
+    expect(cancelButton.textContent).toContain('Annuler');
+    cancelButton.click();
+
+    httpTesting.expectOne({ method: 'DELETE', url: '/api/me/registrations/11' }).flush(null);
+    fixture.detectChanges();
+
+    expect(concertCard.textContent).toContain('Places restantes : 2');
+    expect(concertCard.textContent).not.toContain('Inscrit');
+    expect(concertCard.querySelector('button')?.textContent).toContain("S'inscrire");
   });
 });
