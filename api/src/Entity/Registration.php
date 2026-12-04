@@ -17,7 +17,7 @@ class Registration
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private User $user;
 
-    #[ORM\ManyToOne(targetEntity: Event::class)]
+    #[ORM\ManyToOne(targetEntity: Event::class, inversedBy: 'registrations')]
     #[ORM\JoinColumn(nullable: false, onDelete: 'CASCADE')]
     private Event $event;
 
@@ -53,7 +53,12 @@ class Registration
 
     public function setEvent(Event $event): static
     {
+        if (isset($this->event) && $this->event !== $event) {
+            $this->event->removeRegistration($this);
+        }
+
         $this->event = $event;
+        $event->addRegistration($this);
 
         return $this;
     }

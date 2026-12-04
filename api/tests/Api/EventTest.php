@@ -3,6 +3,7 @@
 namespace App\Tests\Api;
 
 use App\Entity\Event;
+use App\Entity\Registration;
 
 /**
  * Test d'exemple : à imiter pour vos propres fonctionnalités
@@ -46,6 +47,33 @@ final class EventTest extends ApiTestCase
             'totalItems' => 1,
             'member' => [['title' => 'Soirée test', 'capacity' => 10]],
         ]);
+    }
+
+    public function testRemainingPlacesAreExposedOnCollectionAndItem(): void
+    {
+        $this->createUser('alice@eventflow.test');
+        $otherUser = $this->createUser('bob@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Atelier test')
+            ->setLocation('Salle 101')
+            ->setCapacity(3)
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->persist((new Registration())->setUser($otherUser)->setEvent($event));
+        $this->em->flush();
+
+        $client = $this->createAuthenticatedClient('alice@eventflow.test');
+        $client->request('GET', '/api/events');
+
+        $this->assertResponseIsSuccessful();
+        $this->assertJsonContains([
+            'member' => [['title' => 'Atelier test', 'remainingPlaces' => 2]],
+        ]);
+
+        $client->request('GET', '/api/events/'.$event->getId());
+
+        $this->assertResponseIsSuccessful();
+        $this->assertJsonContains(['remainingPlaces' => 2]);
     }
 
     public function testSimpleUserCannotCreateEvent(): void
