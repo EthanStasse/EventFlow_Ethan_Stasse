@@ -1,22 +1,22 @@
 # Fiches tickets
 
-| # | Ticket | Séances | Briques intégrées |
-|---|---|---|---|
-| 0 | Prise en main du starter (ci-dessous) | 1 | Docker, JWT, API Platform, Angular |
-| 1 | [Inscription et jauge](01-inscription-jauge.md) | 2 | Doctrine (transactions, verrous), API Platform |
-| 2 | [Paiement Stripe + webhook](02-paiement-stripe.md) | 2 | Stripe (API + webhooks signés) |
-| 3 | [Billet PDF + QR code par mail](03-billet-pdf-mail.md) | 2 | Messenger, RabbitMQ, PDF, QR code, Mailer |
-| – | Tests et CI | 1 | PHPUnit, Vitest, GitHub Actions |
-| 4 | [Bonus au choix](04-bonus.md) | – | PWA, E2E, Keycloak, déploiement |
-| – | Démo de bout en bout | 1 | depuis un clone propre |
+| #   | Ticket                                                 | Séances | Briques intégrées                              |
+| --- | ------------------------------------------------------ | ------- | ---------------------------------------------- |
+| 0   | Prise en main du starter (ci-dessous)                  | 1       | Docker, JWT, API Platform, Angular             |
+| 1   | [Inscription et jauge](01-inscription-jauge.md)        | 2       | Doctrine (transactions, verrous), API Platform |
+| 2   | [Paiement Stripe + webhook](02-paiement-stripe.md)     | 2       | Stripe (API + webhooks signés)                 |
+| 3   | [Billet PDF + QR code par mail](03-billet-pdf-mail.md) | 2       | Messenger, RabbitMQ, PDF, QR code, Mailer      |
+| –   | Tests et CI                                            | 1       | PHPUnit, Vitest, GitHub Actions                |
+| 4   | [Bonus au choix](04-bonus.md)                          | –       | PWA, E2E, Keycloak, déploiement                |
+| –   | Démo de bout en bout                                   | 1       | depuis un clone propre                         |
 
 ## Ticket 0 : prise en main
 
-- [ ] `docker compose up` fonctionne, vous vous connectez sur http://localhost:4200 et voyez 3 événements.
-- [ ] Dans Swagger UI (http://localhost:8000/api/docs), vous obtenez un token puis créez un événement avec le compte admin.
-- [ ] `app:mail:test (make mail-test)`: le mail arrive dans Mailpit. Recommencez avec le worker arrêté (`docker compose stop worker`) : où est le mail ? Que se passe-t-il au redémarrage du worker ?
-- [ ] Vous poussez le dépôt sur GitHub et la CI est verte.
-- [ ] Vous savez expliquer le trajet d'une requête : navigateur → proxy Angular → firewall JWT → API Platform → Doctrine.
+- [x] `docker compose up` fonctionne, vous vous connectez sur http://localhost:4200 et voyez 3 événements.
+- [x] Dans Swagger UI (http://localhost:8000/api/docs), vous obtenez un token puis créez un événement avec le compte admin.
+- [x] `app:mail:test (make mail-test)`: le mail arrive dans Mailpit. Recommencez avec le worker arrêté (`docker compose stop worker`) : où est le mail ? Que se passe-t-il au redémarrage du worker ?
+- [x] Vous poussez le dépôt sur GitHub et la CI est verte.
+- [x] Vous savez expliquer le trajet d'une requête : navigateur → proxy Angular → firewall JWT → API Platform → Doctrine.
 
 ## Définition de « terminé » (valable pour chaque ticket)
 
