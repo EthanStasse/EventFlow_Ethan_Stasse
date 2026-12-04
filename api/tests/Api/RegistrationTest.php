@@ -4,6 +4,7 @@ namespace App\Tests\Api;
 
 use App\Entity\Event;
 use App\Entity\Registration;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Component\HttpFoundation\Response;
 
 final class RegistrationTest extends ApiTestCase
@@ -129,6 +130,23 @@ final class RegistrationTest extends ApiTestCase
         $this->assertResponseStatusCodeSame(Response::HTTP_CONFLICT);
         $this->assertJsonContains(['detail' => 'Vous êtes déjà inscrit à cet événement.']);
         self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
+    }
+
+    public function testDatabasePreventsDuplicateRegistrations(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Soirée test')
+            ->setLocation('Salle 101')
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->persist((new Registration())->setUser($user)->setEvent($event));
+        $this->em->flush();
+
+        $this->em->persist((new Registration())->setUser($user)->setEvent($event));
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $this->em->flush();
     }
 
     public function testRegistrationIsRejectedWhenEventCapacityIsReached(): void

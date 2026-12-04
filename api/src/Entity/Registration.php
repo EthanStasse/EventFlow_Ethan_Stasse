@@ -6,6 +6,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
+#[ORM\UniqueConstraint(name: 'UNIQ_REGISTRATION_USER_EVENT', columns: ['user_id', 'event_id'])]
 class Registration
 {
     #[ORM\Id]

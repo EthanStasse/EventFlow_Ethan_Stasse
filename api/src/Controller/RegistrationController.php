@@ -5,7 +5,9 @@ namespace App\Controller;
 use App\Entity\Event;
 use App\Entity\Registration;
 use App\Entity\User;
-use App\Repository\EventRepository;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Doctrine\DBAL\LockMode;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -66,52 +68,80 @@ final class RegistrationController extends AbstractController
     #[Route('/api/events/{eventId<\d+>}/registrations', name: 'event_register', methods: ['POST'])]
     public function register(
         int $eventId,
-        EventRepository $eventRepository,
         EntityManagerInterface $entityManager,
         #[CurrentUser] User $user,
     ): JsonResponse {
-        /** @var Event|null $event */
-        $event = $eventRepository->find($eventId);
+        try {
+            $registration = $entityManager->wrapInTransaction(
+                function (EntityManagerInterface $entityManager) use ($eventId, $user): Registration|JsonResponse {
+                    $platform = $entityManager->getConnection()->getDatabasePlatform();
+                    if ($platform instanceof SQLitePlatform) {
+                        // SQLite lacks row-level FOR UPDATE; this write acquires its database-wide lock.
+                        $entityManager->getConnection()->executeStatement(
+                            'UPDATE event SET capacity = capacity WHERE id = ?',
+                            [$eventId],
+                        );
+                    }
 
-        if (null === $event) {
-            throw new NotFoundHttpException('Événement introuvable.');
-        }
+                    /** @var Event|null $event */
+                    $event = $entityManager->find(
+                        Event::class,
+                        $eventId,
+                        $platform instanceof SQLitePlatform ? LockMode::NONE : LockMode::PESSIMISTIC_WRITE,
+                    );
 
-        $startsAt = $event->getStartsAt();
-        if (null === $startsAt || $startsAt <= new \DateTimeImmutable()) {
-            throw new ConflictHttpException('Cet événement a déjà commencé.');
-        }
+                    if (null === $event) {
+                        throw new NotFoundHttpException('Événement introuvable.');
+                    }
 
-        $existingRegistration = $entityManager->getRepository(Registration::class)->findOneBy([
-            'user' => $user,
-            'event' => $event,
-        ]);
+                    $startsAt = $event->getStartsAt();
+                    if (null === $startsAt || $startsAt <= new \DateTimeImmutable()) {
+                        throw new ConflictHttpException('Cet événement a déjà commencé.');
+                    }
 
-        if (null !== $existingRegistration) {
+                    $existingRegistration = $entityManager->getRepository(Registration::class)->findOneBy([
+                        'user' => $user,
+                        'event' => $event,
+                    ]);
+
+                    if (null !== $existingRegistration) {
+                        return new JsonResponse(
+                            ['detail' => 'Vous êtes déjà inscrit à cet événement.'],
+                            Response::HTTP_CONFLICT,
+                        );
+                    }
+
+                    $registrationCount = $entityManager->getRepository(Registration::class)->count(['event' => $event]);
+                    if ($registrationCount >= $event->getCapacity()) {
+                        return new JsonResponse(
+                            ['detail' => 'Cet événement est complet.'],
+                            Response::HTTP_CONFLICT,
+                        );
+                    }
+
+                    $registration = (new Registration())
+                        ->setUser($user)
+                        ->setEvent($event);
+
+                    $entityManager->persist($registration);
+
+                    return $registration;
+                },
+            );
+        } catch (UniqueConstraintViolationException) {
             return new JsonResponse(
                 ['detail' => 'Vous êtes déjà inscrit à cet événement.'],
                 Response::HTTP_CONFLICT,
             );
         }
 
-        $registrationCount = $entityManager->getRepository(Registration::class)->count(['event' => $event]);
-        if ($registrationCount >= $event->getCapacity()) {
-            return new JsonResponse(
-                ['detail' => 'Cet événement est complet.'],
-                Response::HTTP_CONFLICT,
-            );
+        if ($registration instanceof JsonResponse) {
+            return $registration;
         }
-
-        $registration = (new Registration())
-            ->setUser($user)
-            ->setEvent($event);
-
-        $entityManager->persist($registration);
-        $entityManager->flush();
 
         return new JsonResponse([
             'id' => $registration->getId(),
-            'eventId' => $event->getId(),
+            'eventId' => $eventId,
             'createdAt' => $registration->getCreatedAt()->format(DATE_ATOM),
         ], Response::HTTP_CREATED);
     }

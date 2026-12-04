@@ -18,9 +18,9 @@
 
 ### Concurrence (le cœur du ticket)
 
-- [ ] **Deux inscriptions simultanées sur la dernière place : une seule réussit.**
+- [x] **Deux inscriptions simultanées sur la dernière place : une seule réussit.**
       Vous devez pouvoir le démontrer, par exemple avec un script qui lance N requêtes en parallèle (`xargs -P`, `ab`, un petit script...) sur un événement de jauge 3 (« Atelier réparation vélo »). Résultat attendu : exactement 3 inscrits.
-- [ ] Le doublon (même utilisateur, même événement) est aussi garanti **par la base**, pas seulement par le code PHP.
+- [x] Le doublon (même utilisateur, même événement) est aussi garanti **par la base**, pas seulement par le code PHP.
 
 ### Front
 
@@ -30,8 +30,8 @@
 
 ### Tests
 
-- [ ] Test PHPUnit : inscription refusée quand la jauge est atteinte.
-- [ ] Test PHPUnit : un utilisateur ne voit pas les inscriptions des autres.
+- [x] Test PHPUnit : inscription refusée quand la jauge est atteinte.
+- [x] Test PHPUnit : un utilisateur ne voit pas les inscriptions des autres.
 
 ## Pistes
 
