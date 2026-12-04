@@ -16,7 +16,7 @@ describe('EventList', () => {
 
   afterEach(() => httpTesting.verify());
 
-  it('affiche les places restantes, les états et met à jour la liste après inscription ou annulation', () => {
+  it('affiche les états, met la liste à jour et présente les erreurs de l’API', () => {
     const fixture = TestBed.createComponent(EventList);
 
     httpTesting.expectOne('/api/events').flush({
@@ -86,5 +86,17 @@ describe('EventList', () => {
     expect(concertCard.textContent).toContain('Places restantes : 2');
     expect(concertCard.textContent).not.toContain('Inscrit');
     expect(concertCard.querySelector('button')?.textContent).toContain("S'inscrire");
+
+    (concertCard.querySelector('button') as HTMLButtonElement).click();
+    httpTesting
+      .expectOne({ method: 'POST', url: '/api/events/2/registrations' })
+      .flush({ detail: 'Cet événement est complet.' }, { status: 409, statusText: 'Conflict' });
+    fixture.detectChanges();
+
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent,
+    ).toContain('Cet événement est complet.');
+    expect(concertCard.textContent).toContain('Places restantes : 2');
+    expect((concertCard.querySelector('button') as HTMLButtonElement).disabled).toBe(false);
   });
 });
