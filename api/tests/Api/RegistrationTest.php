@@ -49,6 +49,29 @@ final class RegistrationTest extends ApiTestCase
         self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
     }
 
+    public function testRegistrationIsRejectedWhenEventCapacityIsReached(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $otherUser = $this->createUser('bob@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Atelier complet')
+            ->setLocation('Salle 101')
+            ->setCapacity(1)
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->persist((new Registration())->setUser($otherUser)->setEvent($event));
+        $this->em->flush();
+
+        $this->createAuthenticatedClient('alice@eventflow.test')
+            ->request('POST', '/api/events/'.$event->getId().'/registrations', [
+                'headers' => ['Accept' => '*/*'],
+            ]);
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_CONFLICT);
+        $this->assertJsonContains(['detail' => 'Cet événement est complet.']);
+        self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['event' => $event]));
+    }
+
     public function testAnonymousUserCannotRegisterForUpcomingEvent(): void
     {
         $event = (new Event())

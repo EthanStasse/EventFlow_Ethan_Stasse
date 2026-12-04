@@ -50,6 +50,14 @@ final class RegistrationController extends AbstractController
             );
         }
 
+        $registrationCount = $entityManager->getRepository(Registration::class)->count(['event' => $event]);
+        if ($registrationCount >= $event->getCapacity()) {
+            return new JsonResponse(
+                ['detail' => 'Cet événement est complet.'],
+                Response::HTTP_CONFLICT,
+            );
+        }
+
         $registration = (new Registration())
             ->setUser($user)
             ->setEvent($event);

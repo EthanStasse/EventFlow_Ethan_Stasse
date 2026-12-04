@@ -10,7 +10,7 @@
 
 - [x] Un utilisateur connecté peut s'inscrire à un événement à venir.
 - [x] Il ne peut pas s'inscrire deux fois au même événement : l'API répond avec une erreur explicite, pas une erreur 500.
-- [ ] Quand la jauge (`capacity`) est atteinte, l'inscription est refusée avec un message clair.
+- [x] Quand la jauge (`capacity`) est atteinte, l'inscription est refusée avec un message clair.
 - [ ] Chaque événement expose son nombre de **places restantes** dans `GET /api/events` et `GET /api/events/{id}`.
 - [ ] Un utilisateur peut consulter **ses** inscriptions, mais pas celles des autres.
 - [ ] Un utilisateur peut annuler son inscription, ce qui libère la place.
