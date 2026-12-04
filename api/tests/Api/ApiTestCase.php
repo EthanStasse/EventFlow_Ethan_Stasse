@@ -5,6 +5,7 @@ namespace App\Tests\Api;
 use ApiPlatform\Test\ApiTestCase as BaseApiTestCase;
 use ApiPlatform\Test\Client;
 use App\Entity\User;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 
@@ -20,6 +21,10 @@ abstract class ApiTestCase extends BaseApiTestCase
     {
         self::bootKernel();
         $this->em = self::getContainer()->get(EntityManagerInterface::class);
+
+        if (!$this->em->getConnection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            throw new \LogicException('API tests must use SQLite; refusing to reset another database.');
+        }
 
         $metadata = $this->em->getMetadataFactory()->getAllMetadata();
         $schemaTool = new SchemaTool($this->em);

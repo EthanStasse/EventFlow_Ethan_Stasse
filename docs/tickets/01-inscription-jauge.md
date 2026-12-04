@@ -8,7 +8,7 @@
 
 ### API
 
-- [ ] Un utilisateur connecté peut s'inscrire à un événement à venir.
+- [x] Un utilisateur connecté peut s'inscrire à un événement à venir.
 - [ ] Il ne peut pas s'inscrire deux fois au même événement : l'API répond avec une erreur explicite, pas une erreur 500.
 - [ ] Quand la jauge (`capacity`) est atteinte, l'inscription est refusée avec un message clair.
 - [ ] Chaque événement expose son nombre de **places restantes** dans `GET /api/events` et `GET /api/events/{id}`.
@@ -19,7 +19,7 @@
 ### Concurrence (le cœur du ticket)
 
 - [ ] **Deux inscriptions simultanées sur la dernière place : une seule réussit.**
-  Vous devez pouvoir le démontrer, par exemple avec un script qui lance N requêtes en parallèle (`xargs -P`, `ab`, un petit script...) sur un événement de jauge 3 (« Atelier réparation vélo »). Résultat attendu : exactement 3 inscrits.
+      Vous devez pouvoir le démontrer, par exemple avec un script qui lance N requêtes en parallèle (`xargs -P`, `ab`, un petit script...) sur un événement de jauge 3 (« Atelier réparation vélo »). Résultat attendu : exactement 3 inscrits.
 - [ ] Le doublon (même utilisateur, même événement) est aussi garanti **par la base**, pas seulement par le code PHP.
 
 ### Front
@@ -36,7 +36,7 @@
 ## Pistes
 
 - Entité `Registration` (utilisateur, événement, date, statut). Pensez au statut dès maintenant : le ticket 2 ajoutera « en attente de paiement ».
-- API Platform : opération `Post` avec un *State Processor* personnalisé, ou une sous-ressource `/api/events/{id}/registrations`.
+- API Platform : opération `Post` avec un _State Processor_ personnalisé, ou une sous-ressource `/api/events/{id}/registrations`.
 - Concurrence : `$em->wrapInTransaction()` + verrou pessimiste (`LockMode::PESSIMISTIC_WRITE`) sur l'événement, et contrainte d'unicité `(user, event)`.
 - Branche `sqlite` : SQLite ne gère pas `SELECT ... FOR UPDATE`, mais il sérialise toutes les écritures. Vérifiez que votre démonstration de concurrence tient quand même, et sachez expliquer pourquoi.
 - Les places restantes peuvent être calculées (requête `COUNT`) ou stockées (compteur). Quels sont les avantages et risques de chaque approche ?
