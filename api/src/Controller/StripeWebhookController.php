@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Controller;
+
+use App\Entity\Registration;
+use App\Enum\RegistrationStatus;
+use Doctrine\DBAL\Types\Types;
+use Doctrine\ORM\EntityManagerInterface;
+use Stripe\Event as StripeEvent;
+use Stripe\Exception\SignatureVerificationException;
+use Stripe\StripeObject;
+use Stripe\Webhook;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\HttpFoundation\JsonResponse;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Routing\Attribute\Route;
+use Throwable;
+
+final class StripeWebhookController
+{
+    #[Route('/api/webhooks/stripe', name: 'stripe_webhook', methods: ['POST'])]
+    public function __invoke(
+        Request $request,
+        EntityManagerInterface $entityManager,
+        #[Autowire('%env(STRIPE_WEBHOOK_SECRET)%')]
+        string $webhookSecret,
+    ): JsonResponse {
+        if ('' === trim($webhookSecret)) {
+            return new JsonResponse(
+                ['detail' => 'Le webhook Stripe n’est pas configuré.'],
+                Response::HTTP_SERVICE_UNAVAILABLE,
+            );
+        }
+
+        $signature = $request->headers->get('Stripe-Signature');
+        if (null === $signature) {
+            return new JsonResponse(['detail' => 'Signature Stripe manquante.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        try {
+            $stripeEvent = Webhook::constructEvent($request->getContent(), $signature, $webhookSecret);
+        } catch (\UnexpectedValueException|SignatureVerificationException) {
+            return new JsonResponse(['detail' => 'Signature ou contenu Stripe invalide.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        if (!is_string($stripeEvent->id) || '' === trim($stripeEvent->id)) {
+            return new JsonResponse(['detail' => 'Identifiant d’événement Stripe manquant.'], Response::HTTP_BAD_REQUEST);
+        }
+
+        $connection = $entityManager->getConnection();
+        $connection->beginTransaction();
+
+        try {
+            $inserted = $connection->executeStatement(
+                'INSERT INTO stripe_webhook_event (event_id, received_at) '
+                .'VALUES (:eventId, :receivedAt) ON CONFLICT (event_id) DO NOTHING',
+                [
+                    'eventId' => $stripeEvent->id,
+                    'receivedAt' => new \DateTimeImmutable(),
+                ],
+                ['receivedAt' => Types::DATETIME_IMMUTABLE],
+            );
+
+            if (0 === $inserted) {
+                $connection->commit();
+
+                return new JsonResponse(['received' => true]);
+            }
+
+            $this->processCheckoutEvent($stripeEvent, $entityManager);
+            $entityManager->flush();
+            $connection->commit();
+        } catch (Throwable $exception) {
+            if ($connection->isTransactionActive()) {
+                $connection->rollBack();
+            }
+
+            throw $exception;
+        }
+
+        return new JsonResponse(['received' => true]);
+    }
+
+    private function processCheckoutEvent(StripeEvent $stripeEvent, EntityManagerInterface $entityManager): void
+    {
+        $newStatus = match ($stripeEvent->type) {
+            'checkout.session.completed' => RegistrationStatus::PAID,
+            'checkout.session.expired' => RegistrationStatus::EXPIRED,
+            'checkout.session.async_payment_failed' => RegistrationStatus::FAILED,
+            default => null,
+        };
+
+        if (null === $newStatus) {
+            return;
+        }
+
+        $session = $stripeEvent->data->object ?? null;
+        if (!$session instanceof StripeObject) {
+            return;
+        }
+
+        if (
+            RegistrationStatus::PAID === $newStatus
+            && 'paid' !== ($session->payment_status ?? null)
+        ) {
+            return;
+        }
+
+        $registrationId = $session->metadata?->registration_id ?? $session->client_reference_id ?? null;
+        $sessionId = $session->id ?? null;
+        if (!is_string($registrationId) || !ctype_digit($registrationId) || !is_string($sessionId)) {
+            return;
+        }
+
+        /** @var Registration|null $registration */
+        $registration = $entityManager->find(Registration::class, (int) $registrationId);
+        if (
+            null === $registration
+            || RegistrationStatus::PENDING_PAYMENT !== $registration->getStatus()
+            || $registration->getStripeCheckoutSessionId() !== $sessionId
+        ) {
+            return;
+        }
+
+        $registration->setStatus($newStatus);
+        $registration->setExpiresAt(
+            RegistrationStatus::PAID === $newStatus ? null : new \DateTimeImmutable(),
+        );
+    }
+}
