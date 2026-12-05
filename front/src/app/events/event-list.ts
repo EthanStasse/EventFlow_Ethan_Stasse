@@ -77,11 +77,7 @@ import { EventItem, EventService, RegistrationItem } from './event.service';
                 [disabled]="pendingEventIds().has(event.id)"
                 (click)="toggleRegistration(event)"
               >
-                {{
-                  registeredEventIds().has(event.id)
-                    ? 'Réessayer le paiement'
-                    : "S'inscrire"
-                }}
+                {{ registeredEventIds().has(event.id) ? 'Réessayer le paiement' : "S'inscrire" }}
               </button>
             }
           </li>
@@ -156,9 +152,7 @@ export class EventList {
             return created.id;
           }),
         )
-      : this.eventService
-          .cancelRegistration(registration.id)
-          .pipe(map((): null => null));
+      : this.eventService.cancelRegistration(registration.id).pipe(map((): null => null));
 
     request.subscribe({
       next: (createdRegistrationId) => {
