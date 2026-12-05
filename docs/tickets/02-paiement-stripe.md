@@ -31,8 +31,8 @@
 
 ### Tests
 
-- [ ] Test PHPUnit du webhook avec une signature invalide : 400.
-- [ ] Test PHPUnit du webhook avec un événement valide : l'inscription passe à « payée ». Signez vous-même le contenu dans le test, sans appeler Stripe.
+- [x] Test PHPUnit du webhook avec une signature invalide : 400.
+- [x] Test PHPUnit du webhook avec un événement valide : l'inscription passe à « payée ». Signez vous-même le contenu dans le test, sans appeler Stripe.
 
 ## Mise en place
 
