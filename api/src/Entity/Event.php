@@ -9,9 +9,11 @@ use ApiPlatform\Metadata\Get;
 use ApiPlatform\Metadata\GetCollection;
 use ApiPlatform\Metadata\Patch;
 use ApiPlatform\Metadata\Post;
+use App\Enum\RegistrationStatus;
 use App\Repository\EventRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
+use Doctrine\Common\Collections\Criteria;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Validator\Constraints as Assert;
@@ -63,6 +65,10 @@ class Event
     #[ORM\Column]
     #[Assert\Positive]
     private int $capacity = 50;
+
+    #[ORM\Column(options: ['default' => 0])]
+    #[Assert\PositiveOrZero]
+    private int $priceCents = 0;
 
     public function __construct()
     {
@@ -134,10 +140,37 @@ class Event
         return $this;
     }
 
+    public function getPriceCents(): int
+    {
+        return $this->priceCents;
+    }
+
+    public function setPriceCents(int $priceCents): static
+    {
+        $this->priceCents = $priceCents;
+
+        return $this;
+    }
+
     #[ApiProperty(readable: true, writable: false)]
     public function getRemainingPlaces(): int
     {
-        return max(0, $this->capacity - $this->registrations->count());
+        $heldRegistrations = $this->registrations->matching(
+            Criteria::create()->where(
+                Criteria::expr()->orX(
+                    Criteria::expr()->in('status', [
+                        RegistrationStatus::CONFIRMED,
+                        RegistrationStatus::PAID,
+                    ]),
+                    Criteria::expr()->andX(
+                        Criteria::expr()->eq('status', RegistrationStatus::PENDING_PAYMENT),
+                        Criteria::expr()->gt('expiresAt', new \DateTimeImmutable()),
+                    ),
+                ),
+            ),
+        );
+
+        return max(0, $this->capacity - $heldRegistrations->count());
     }
 
     public function addRegistration(Registration $registration): void

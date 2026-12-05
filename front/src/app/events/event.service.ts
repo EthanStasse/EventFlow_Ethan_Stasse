@@ -11,6 +11,7 @@ export interface EventItem {
   location: string;
   capacity: number;
   remainingPlaces: number;
+  priceCents: number;
 }
 
 export interface RegistrationItem {
@@ -19,12 +20,17 @@ export interface RegistrationItem {
   eventTitle: string;
   startsAt: string | null;
   createdAt: string;
+  status: string;
+  expiresAt: string | null;
 }
 
 interface RegistrationCreated {
   id: number;
   eventId: number;
   createdAt: string;
+  status: string;
+  checkoutUrl?: string;
+  expiresAt?: string | null;
 }
 
 /** Collection au format JSON-LD / Hydra renvoyée par API Platform. */

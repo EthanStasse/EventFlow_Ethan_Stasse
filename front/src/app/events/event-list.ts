@@ -1,12 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { forkJoin, map, Observable } from 'rxjs';
-import { EventItem, EventService } from './event.service';
+import { EventItem, EventService, RegistrationItem } from './event.service';
 
 @Component({
   selector: 'app-event-list',
-  imports: [DatePipe],
+  imports: [DatePipe, DecimalPipe],
   template: `
     <h1>Événements à venir</h1>
 
@@ -18,6 +19,9 @@ import { EventItem, EventService } from './event.service';
       @if (actionError()) {
         <p class="error" role="alert">{{ actionError() }}</p>
       }
+      @if (paymentMessage()) {
+        <p role="status">{{ paymentMessage() }}</p>
+      }
       <ul class="cards">
         @for (event of events(); track event.id) {
           <li class="card">
@@ -25,15 +29,37 @@ import { EventItem, EventService } from './event.service';
             <p>{{ event.startsAt | date: 'EEEE d MMMM y, HH:mm' }} · {{ event.location }}</p>
             <p class="muted">Jauge : {{ event.capacity }} places</p>
             <p class="muted">Places restantes : {{ event.remainingPlaces }}</p>
+            <p class="muted">
+              Prix :
+              {{
+                event.priceCents === 0
+                  ? 'Gratuit'
+                  : (event.priceCents / 100 | number: '1.2-2') + ' €'
+              }}
+            </p>
             <div class="statuses">
               @if (event.remainingPlaces === 0) {
                 <span class="status status-complete">Complet</span>
               }
-              @if (registeredEventIds().has(event.id)) {
+              @if (registeredEventIds().get(event.id)?.status === 'pending_payment') {
+                <span class="status">Paiement en attente</span>
+              } @else if (registeredEventIds().get(event.id)?.status === 'paid') {
+                <span class="status status-registered">Payé</span>
+              } @else if (
+                registeredEventIds().get(event.id)?.status === 'expired' ||
+                registeredEventIds().get(event.id)?.status === 'failed'
+              ) {
+                <span class="status">Paiement expiré ou échoué</span>
+              } @else if (registeredEventIds().has(event.id)) {
                 <span class="status status-registered">Inscrit</span>
               }
             </div>
-            @if (registeredEventIds().has(event.id)) {
+            @if (
+              registeredEventIds().has(event.id) &&
+              !['pending_payment', 'paid', 'expired', 'failed'].includes(
+                registeredEventIds().get(event.id)?.status ?? ''
+              )
+            ) {
               <button
                 type="button"
                 [disabled]="pendingEventIds().has(event.id)"
@@ -41,13 +67,17 @@ import { EventItem, EventService } from './event.service';
               >
                 Annuler
               </button>
-            } @else if (event.remainingPlaces > 0) {
+            } @else if (
+              event.remainingPlaces > 0 &&
+              registeredEventIds().get(event.id)?.status !== 'pending_payment' &&
+              registeredEventIds().get(event.id)?.status !== 'paid'
+            ) {
               <button
                 type="button"
                 [disabled]="pendingEventIds().has(event.id)"
                 (click)="toggleRegistration(event)"
               >
-                S'inscrire
+                {{ registeredEventIds().has(event.id) ? 'Réessayer le paiement' : "S'inscrire" }}
               </button>
             }
           </li>
@@ -60,20 +90,36 @@ import { EventItem, EventService } from './event.service';
 })
 export class EventList {
   protected readonly events = signal<EventItem[] | null>(null);
-  protected readonly registeredEventIds = signal<ReadonlyMap<number, number>>(new Map());
+  protected readonly registeredEventIds = signal<
+    ReadonlyMap<number, Pick<RegistrationItem, 'id' | 'status'>>
+  >(new Map());
   protected readonly pendingEventIds = signal<ReadonlySet<number>>(new Set());
   protected readonly error = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
+  protected readonly paymentMessage = signal<string | null>(null);
   private readonly eventService = inject(EventService);
 
   constructor() {
+    const paymentStatus = inject(ActivatedRoute).snapshot.queryParamMap.get('payment');
+    if (paymentStatus === 'success') {
+      this.paymentMessage.set(
+        'Retour de Stripe reçu. La confirmation sera affichée après vérification du paiement.',
+      );
+    } else if (paymentStatus === 'cancelled') {
+      this.paymentMessage.set(
+        'Paiement interrompu. Votre place reste réservée jusqu’à l’expiration de la session de paiement ; vous pourrez réessayer ensuite.',
+      );
+    }
+
     forkJoin({
       events: this.eventService.list(),
       registrations: this.eventService.myRegistrations(),
     }).subscribe({
       next: ({ events, registrations }) => {
         this.events.set(events);
-        this.registeredEventIds.set(new Map(registrations.map(({ eventId, id }) => [eventId, id])));
+        this.registeredEventIds.set(
+          new Map(registrations.map(({ eventId, id, status }) => [eventId, { id, status }])),
+        );
       },
       error: () =>
         this.error.set("Impossible de charger les événements. L'API est-elle démarrée ?"),
@@ -85,14 +131,28 @@ export class EventList {
       return;
     }
 
-    const registrationId = this.registeredEventIds().get(event.id);
+    const registration = this.registeredEventIds().get(event.id);
     this.setPending(event.id, true);
     this.actionError.set(null);
 
-    const request: Observable<number | null> =
-      registrationId === undefined
-        ? this.eventService.register(event.id).pipe(map(({ id }) => id))
-        : this.eventService.cancelRegistration(registrationId).pipe(map((): null => null));
+    const canRegister =
+      registration === undefined || ['expired', 'failed'].includes(registration.status);
+    const request: Observable<number | null> = canRegister
+      ? this.eventService.register(event.id).pipe(
+          map((created) => {
+            if (created.checkoutUrl) {
+              window.location.assign(created.checkoutUrl);
+            }
+            this.registeredEventIds.update((current) => {
+              const next = new Map(current);
+              next.set(event.id, { id: created.id, status: created.status });
+              return next;
+            });
+
+            return created.id;
+          }),
+        )
+      : this.eventService.cancelRegistration(registration.id).pipe(map((): null => null));
 
     request.subscribe({
       next: (createdRegistrationId) => {
@@ -100,8 +160,6 @@ export class EventList {
           const next = new Map(current);
           if (createdRegistrationId === null) {
             next.delete(event.id);
-          } else {
-            next.set(event.id, createdRegistrationId);
           }
           return next;
         });

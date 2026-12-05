@@ -5,6 +5,9 @@ namespace App\Controller;
 use App\Entity\Event;
 use App\Entity\Registration;
 use App\Entity\User;
+use App\Enum\RegistrationStatus;
+use App\Payment\PaymentGateway;
+use App\Payment\PaymentGatewayException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
@@ -26,6 +29,7 @@ final class RegistrationController extends AbstractController
         EntityManagerInterface $entityManager,
         #[CurrentUser] User $user,
     ): JsonResponse {
+        $now = new \DateTimeImmutable();
         $registrations = $entityManager->getRepository(Registration::class)->findBy(
             ['user' => $user],
             ['createdAt' => 'DESC'],
@@ -38,6 +42,11 @@ final class RegistrationController extends AbstractController
                 'eventTitle' => $registration->getEvent()->getTitle(),
                 'startsAt' => $registration->getEvent()->getStartsAt()?->format(DATE_ATOM),
                 'createdAt' => $registration->getCreatedAt()->format(DATE_ATOM),
+                'status' => (
+                    RegistrationStatus::PENDING_PAYMENT === $registration->getStatus()
+                    && !$registration->holdsPlaceAt($now)
+                ) ? RegistrationStatus::EXPIRED->value : $registration->getStatus()->value,
+                'expiresAt' => $registration->getExpiresAt()?->format(DATE_ATOM),
             ],
             $registrations,
         ));
@@ -58,6 +67,23 @@ final class RegistrationController extends AbstractController
             throw new NotFoundHttpException('Inscription introuvable.');
         }
 
+        if (RegistrationStatus::PAID === $registration->getStatus()) {
+            return new JsonResponse(
+                ['detail' => 'Une inscription payée ne peut pas être annulée sans remboursement.'],
+                Response::HTTP_CONFLICT,
+            );
+        }
+
+        if (
+            RegistrationStatus::PENDING_PAYMENT === $registration->getStatus()
+            && $registration->holdsPlaceAt(new \DateTimeImmutable())
+        ) {
+            return new JsonResponse(
+                ['detail' => 'Le paiement est en attente. La place sera libérée à l’expiration de la session.'],
+                Response::HTTP_CONFLICT,
+            );
+        }
+
         $registration->getEvent()->removeRegistration($registration);
         $entityManager->remove($registration);
         $entityManager->flush();
@@ -70,6 +96,7 @@ final class RegistrationController extends AbstractController
         int $eventId,
         EntityManagerInterface $entityManager,
         #[CurrentUser] User $user,
+        PaymentGateway $paymentGateway,
     ): JsonResponse {
         try {
             $registration = $entityManager->wrapInTransaction(
@@ -104,14 +131,44 @@ final class RegistrationController extends AbstractController
                         'event' => $event,
                     ]);
 
-                    if (null !== $existingRegistration) {
+                    $now = new \DateTimeImmutable();
+                    $canRetry = null !== $existingRegistration && (
+                        in_array($existingRegistration->getStatus(), [
+                            RegistrationStatus::EXPIRED,
+                            RegistrationStatus::FAILED,
+                        ], true)
+                        || (
+                            RegistrationStatus::PENDING_PAYMENT === $existingRegistration->getStatus()
+                            && null !== $existingRegistration->getExpiresAt()
+                            && $existingRegistration->getExpiresAt() <= $now
+                        )
+                    );
+
+                    if (null !== $existingRegistration && !$canRetry) {
                         return new JsonResponse(
                             ['detail' => 'Vous êtes déjà inscrit à cet événement.'],
                             Response::HTTP_CONFLICT,
                         );
                     }
 
-                    $registrationCount = $entityManager->getRepository(Registration::class)->count(['event' => $event]);
+                    $registrationCount = (int) $entityManager->createQueryBuilder()
+                        ->select('COUNT(registration.id)')
+                        ->from(Registration::class, 'registration')
+                        ->where('registration.event = :event')
+                        ->andWhere(
+                            '(registration.status IN (:confirmedStatuses)'
+                            .' OR (registration.status = :pendingStatus AND registration.expiresAt > :now))',
+                        )
+                        ->setParameter('event', $event)
+                        ->setParameter('confirmedStatuses', [
+                            RegistrationStatus::CONFIRMED->value,
+                            RegistrationStatus::PAID->value,
+                        ])
+                        ->setParameter('pendingStatus', RegistrationStatus::PENDING_PAYMENT->value)
+                        ->setParameter('now', $now)
+                        ->getQuery()
+                        ->getSingleScalarResult();
+
                     if ($registrationCount >= $event->getCapacity()) {
                         return new JsonResponse(
                             ['detail' => 'Cet événement est complet.'],
@@ -119,9 +176,21 @@ final class RegistrationController extends AbstractController
                         );
                     }
 
-                    $registration = (new Registration())
+                    $registration = $existingRegistration ?? (new Registration())
                         ->setUser($user)
                         ->setEvent($event);
+
+                    if ($event->getPriceCents() > 0) {
+                        $registration
+                            ->setStatus(RegistrationStatus::PENDING_PAYMENT)
+                            ->setExpiresAt($now->modify('+30 minutes'))
+                            ->setStripeCheckoutSessionId(null);
+                    } else {
+                        $registration
+                            ->setStatus(RegistrationStatus::CONFIRMED)
+                            ->setExpiresAt(null)
+                            ->setStripeCheckoutSessionId(null);
+                    }
 
                     $entityManager->persist($registration);
 
@@ -139,10 +208,42 @@ final class RegistrationController extends AbstractController
             return $registration;
         }
 
+        if ($registration->getEvent()->getPriceCents() > 0) {
+            try {
+                $checkoutSession = $paymentGateway->createCheckoutSession($registration->getEvent(), $registration);
+            } catch (PaymentGatewayException $exception) {
+                $registration
+                    ->setStatus(RegistrationStatus::EXPIRED)
+                    ->setExpiresAt(new \DateTimeImmutable())
+                    ->setStripeCheckoutSessionId(null);
+                $entityManager->flush();
+
+                return new JsonResponse(
+                    ['detail' => $exception->getMessage().' Vous pourrez réessayer plus tard.'],
+                    Response::HTTP_SERVICE_UNAVAILABLE,
+                );
+            }
+
+            $registration
+                ->setStripeCheckoutSessionId($checkoutSession->id)
+                ->setExpiresAt($checkoutSession->expiresAt);
+            $entityManager->flush();
+
+            return new JsonResponse([
+                'id' => $registration->getId(),
+                'eventId' => $eventId,
+                'createdAt' => $registration->getCreatedAt()->format(DATE_ATOM),
+                'status' => $registration->getStatus()->value,
+                'checkoutUrl' => $checkoutSession->url,
+                'expiresAt' => $registration->getExpiresAt()?->format(DATE_ATOM),
+            ], Response::HTTP_CREATED);
+        }
+
         return new JsonResponse([
             'id' => $registration->getId(),
             'eventId' => $eventId,
             'createdAt' => $registration->getCreatedAt()->format(DATE_ATOM),
+            'status' => $registration->getStatus()->value,
         ], Response::HTTP_CREATED);
     }
 }
