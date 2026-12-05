@@ -4,6 +4,9 @@ namespace App\Tests\Api;
 
 use App\Entity\Event;
 use App\Entity\Registration;
+use App\Enum\RegistrationStatus;
+use App\Payment\PaymentGateway;
+use App\Tests\Payment\FakePaymentGateway;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -27,6 +30,65 @@ final class RegistrationTest extends ApiTestCase
         $this->assertResponseStatusCodeSame(Response::HTTP_CREATED);
         $this->assertJsonContains(['eventId' => $event->getId()]);
         self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
+    }
+
+    public function testFreeEventRegistrationDoesNotCreateCheckoutSession(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Événement gratuit')
+            ->setLocation('Salle 101')
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->flush();
+
+        $client = $this->createAuthenticatedClient('alice@eventflow.test');
+        $client->disableReboot();
+        $gateway = new FakePaymentGateway();
+        static::getContainer()->set(PaymentGateway::class, $gateway);
+        $response = $client->request('POST', '/api/events/'.$event->getId().'/registrations', [
+            'headers' => ['Accept' => '*/*'],
+        ]);
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_CREATED);
+        self::assertSame('confirmed', $response->toArray()['status']);
+        self::assertSame(0, $gateway->calls);
+        self::assertCount(1, $this->em->getRepository(Registration::class)->findBy(['user' => $user, 'event' => $event]));
+    }
+
+    public function testPaidEventCreatesPendingRegistrationAndReservesCapacity(): void
+    {
+        $user = $this->createUser('alice@eventflow.test');
+        $event = (new Event())
+            ->setTitle('Concert payant')
+            ->setLocation('Salle 101')
+            ->setCapacity(1)
+            ->setPriceCents(2500)
+            ->setStartsAt(new \DateTimeImmutable('+1 week'));
+        $this->em->persist($event);
+        $this->em->flush();
+
+        $client = $this->createAuthenticatedClient('alice@eventflow.test');
+        $client->disableReboot();
+        $gateway = new FakePaymentGateway();
+        static::getContainer()->set(PaymentGateway::class, $gateway);
+        $response = $client->request('POST', '/api/events/'.$event->getId().'/registrations', [
+            'headers' => ['Accept' => '*/*'],
+        ]);
+
+        $this->assertResponseStatusCodeSame(Response::HTTP_CREATED);
+        $created = $response->toArray();
+        self::assertSame('pending_payment', $created['status']);
+        self::assertSame('https://checkout.stripe.test/session', $created['checkoutUrl']);
+        self::assertSame(1, $gateway->calls);
+
+        $registration = $this->em->getRepository(Registration::class)->findOneBy(['user' => $user, 'event' => $event]);
+        self::assertSame(RegistrationStatus::PENDING_PAYMENT, $registration->getStatus());
+        self::assertSame('cs_test_eventflow', $registration->getStripeCheckoutSessionId());
+
+        $client->request('GET', '/api/events/'.$event->getId());
+        $this->assertResponseIsSuccessful();
+        $this->assertJsonContains(['priceCents' => 2500, 'remainingPlaces' => 0]);
     }
 
     public function testUserCanOnlyListTheirOwnRegistrations(): void

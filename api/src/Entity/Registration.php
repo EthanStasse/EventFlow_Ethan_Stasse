@@ -2,11 +2,13 @@
 
 namespace App\Entity;
 
+use App\Enum\RegistrationStatus;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
 #[ORM\UniqueConstraint(name: 'UNIQ_REGISTRATION_USER_EVENT', columns: ['user_id', 'event_id'])]
+#[ORM\UniqueConstraint(name: 'UNIQ_REGISTRATION_STRIPE_CHECKOUT_SESSION', columns: ['stripe_checkout_session_id'])]
 class Registration
 {
     #[ORM\Id]
@@ -24,6 +26,15 @@ class Registration
 
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $createdAt;
+
+    #[ORM\Column(length: 32, enumType: RegistrationStatus::class, options: ['default' => 'confirmed'])]
+    private RegistrationStatus $status = RegistrationStatus::CONFIRMED;
+
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $expiresAt = null;
+
+    #[ORM\Column(length: 255, nullable: true)]
+    private ?string $stripeCheckoutSessionId = null;
 
     public function __construct()
     {
@@ -67,5 +78,50 @@ class Registration
     public function getCreatedAt(): \DateTimeImmutable
     {
         return $this->createdAt;
+    }
+
+    public function getStatus(): RegistrationStatus
+    {
+        return $this->status;
+    }
+
+    public function setStatus(RegistrationStatus $status): static
+    {
+        $this->status = $status;
+
+        return $this;
+    }
+
+    public function getExpiresAt(): ?\DateTimeImmutable
+    {
+        return $this->expiresAt;
+    }
+
+    public function setExpiresAt(?\DateTimeImmutable $expiresAt): static
+    {
+        $this->expiresAt = $expiresAt;
+
+        return $this;
+    }
+
+    public function getStripeCheckoutSessionId(): ?string
+    {
+        return $this->stripeCheckoutSessionId;
+    }
+
+    public function setStripeCheckoutSessionId(?string $stripeCheckoutSessionId): static
+    {
+        $this->stripeCheckoutSessionId = $stripeCheckoutSessionId;
+
+        return $this;
+    }
+
+    public function holdsPlaceAt(\DateTimeImmutable $now): bool
+    {
+        return match ($this->status) {
+            RegistrationStatus::CONFIRMED, RegistrationStatus::PAID => true,
+            RegistrationStatus::PENDING_PAYMENT => null !== $this->expiresAt && $this->expiresAt > $now,
+            RegistrationStatus::EXPIRED, RegistrationStatus::FAILED => false,
+        };
     }
 }
