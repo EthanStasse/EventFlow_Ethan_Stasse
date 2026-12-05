@@ -57,7 +57,7 @@ import { EventItem, EventService, RegistrationItem } from './event.service';
             @if (
               registeredEventIds().has(event.id) &&
               !['pending_payment', 'paid', 'expired', 'failed'].includes(
-                registeredEventIds().get(event.id)?.status ?? '',
+                registeredEventIds().get(event.id)?.status ?? ''
               )
             ) {
               <button

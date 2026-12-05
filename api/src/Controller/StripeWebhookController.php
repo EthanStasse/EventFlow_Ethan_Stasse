@@ -15,7 +15,6 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Routing\Attribute\Route;
-use Throwable;
 
 final class StripeWebhookController
 {
@@ -71,7 +70,7 @@ final class StripeWebhookController
             $this->processCheckoutEvent($stripeEvent, $entityManager);
             $entityManager->flush();
             $connection->commit();
-        } catch (Throwable $exception) {
+        } catch (\Throwable $exception) {
             if ($connection->isTransactionActive()) {
                 $connection->rollBack();
             }
