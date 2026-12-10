@@ -6,6 +6,7 @@ use App\Entity\Event;
 use App\Entity\Registration;
 use App\Entity\User;
 use App\Enum\RegistrationStatus;
+use App\Message\GenerateTicket;
 use App\Payment\PaymentGateway;
 use App\Payment\PaymentGatewayException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -17,6 +18,7 @@ use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -95,6 +97,7 @@ final class RegistrationController extends AbstractController
     public function register(
         int $eventId,
         EntityManagerInterface $entityManager,
+        MessageBusInterface $messageBus,
         #[CurrentUser] User $user,
         PaymentGateway $paymentGateway,
     ): JsonResponse {
@@ -238,6 +241,10 @@ final class RegistrationController extends AbstractController
                 'expiresAt' => $registration->getExpiresAt()?->format(DATE_ATOM),
             ], Response::HTTP_CREATED);
         }
+
+        // Inscription gratuite confirmée : le billet part en asynchrone.
+        // Pour un événement payant, la confirmation (et donc le billet) vient du webhook.
+        $messageBus->dispatch(new GenerateTicket($registration->getId()));
 
         return new JsonResponse([
             'id' => $registration->getId(),

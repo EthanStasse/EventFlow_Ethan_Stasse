@@ -27,7 +27,7 @@
 
 ### Tests
 
-- [ ] Test PHPUnit : confirmer une inscription **dépose** bien un message dans le transport `async`. En test, le transport est `in-memory://`, voir `messenger.yaml`.
+- [x] Test PHPUnit : confirmer une inscription **dépose** bien un message dans le transport `async`. En test, le transport est `in-memory://`, voir `messenger.yaml`.
 - [ ] Test PHPUnit du *handler* : il produit un PDF non vide et envoie un mail avec une pièce jointe (`assertEmailCount`, `assertEmailAttachmentCount`...).
 
 ## Pistes
