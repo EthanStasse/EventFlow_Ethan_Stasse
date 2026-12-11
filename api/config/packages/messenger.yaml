@@ -15,10 +15,23 @@ framework:
             failed: 'doctrine://default?queue_name=failed'
 
         routing:
-            # Tous les mails partent en asynchrone : le worker les envoie à Mailpit
-            Symfony\Component\Mailer\Messenger\SendEmailMessage: async
             # Ticket 3 : routez ici votre message de génération de billet
             App\Message\GenerateTicket: async
+            # Les mails sont routés vers `async` dans les sections when@dev / when@prod
+            # ci-dessous : en test ils partent en synchrone vers test://null (assertEmailCount).
+
+when@dev:
+    framework:
+        messenger:
+            routing:
+                # Tous les mails partent en asynchrone : le worker les envoie à Mailpit
+                Symfony\Component\Mailer\Messenger\SendEmailMessage: async
+
+when@prod:
+    framework:
+        messenger:
+            routing:
+                Symfony\Component\Mailer\Messenger\SendEmailMessage: async
 
 when@test:
     framework:

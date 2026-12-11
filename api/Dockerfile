@@ -3,8 +3,8 @@
 # un seul conteneur, sans nginx ni php-fpm à configurer.
 FROM dunglas/frankenphp:1-php8.4
 
-# Extensions PHP : Postgres, SQLite, RabbitMQ (amqp), intl, opcache...
-RUN install-php-extensions pdo_pgsql pdo_sqlite intl zip opcache apcu amqp
+# Extensions PHP : Postgres, SQLite, RabbitMQ (amqp), intl, opcache, GD (QR code du billet)...
+RUN install-php-extensions pdo_pgsql pdo_sqlite intl zip opcache apcu amqp gd
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
