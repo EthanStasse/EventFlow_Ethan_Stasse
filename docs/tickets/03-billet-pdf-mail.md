@@ -11,7 +11,7 @@
 - [x] Quand une inscription est confirmée (payée, ou gratuite), un **billet** est créé avec un identifiant **unique et non devinable**.
 - [x] Un PDF est généré : nom de l'événement, date, lieu, email du participant, et **QR code** contenant l'identifiant du billet.
 - [x] Le PDF est envoyé **en pièce jointe** par mail. Vérification dans Mailpit : http://localhost:8025.
-- [ ] Depuis le front, le participant peut retélécharger son billet. Il ne peut pas télécharger celui d'un autre (403).
+- [x] Depuis le front, le participant peut retélécharger son billet. Il ne peut pas télécharger celui d'un autre (403).
 
 ### Asynchrone
 

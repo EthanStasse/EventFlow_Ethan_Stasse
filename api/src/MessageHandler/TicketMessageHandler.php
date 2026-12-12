@@ -6,13 +6,11 @@ use App\Entity\Registration;
 use App\Entity\Ticket;
 use App\Enum\RegistrationStatus;
 use App\Message\GenerateTicket;
+use App\Ticket\TicketPdfGenerator;
 use Doctrine\ORM\EntityManagerInterface;
-use Endroid\QrCode\QrCode;
-use Endroid\QrCode\Writer\PngWriter;
 use Symfony\Component\Mailer\MailerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
 use Symfony\Component\Mime\Email;
-use Twig\Environment;
 
 /**
  * Consommé par le worker : génère le billet (PDF + QR code) et envoie le mail.
@@ -24,7 +22,7 @@ final class TicketMessageHandler
 {
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
-        private readonly Environment $twig,
+        private readonly TicketPdfGenerator $pdfGenerator,
         private readonly MailerInterface $mailer,
     ) {
     }
@@ -54,23 +52,7 @@ final class TicketMessageHandler
         $event = $registration->getEvent();
         $participantEmail = $registration->getUser()->getEmail();
         $ticketId = $ticket->getId()->toRfc4122();
-
-        $qrCode = new QrCode(data: $ticketId);
-        $qrDataUri = (new PngWriter())->write($qrCode)->getDataUri();
-
-        $html = $this->twig->render('ticket.html.twig', [
-            'eventTitle' => $event->getTitle(),
-            'startsAt' => $event->getStartsAt(),
-            'location' => $event->getLocation(),
-            'participantEmail' => $participantEmail,
-            'ticketId' => $ticketId,
-            'qrCode' => $qrDataUri,
-        ]);
-
-        $pdf = $this->renderPdf($html);
-        if (null === $pdf || '' === $pdf) {
-            throw new \RuntimeException('La génération du PDF a échoué pour le billet '.$ticketId.'.');
-        }
+        $pdf = $this->pdfGenerator->generate($ticket);
 
         $email = (new Email())
             ->from('noreply@eventflow.test')
@@ -85,15 +67,5 @@ final class TicketMessageHandler
 
         // En dev/prod, ce mail repart dans la file `async` et le worker l'envoie à Mailpit.
         $this->mailer->send($email);
-    }
-
-    private function renderPdf(string $html): ?string
-    {
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => true]);
-        $dompdf->loadHtml($html);
-        $dompdf->setPaper('a4', 'portrait');
-        $dompdf->render();
-
-        return $dompdf->output();
     }
 }
