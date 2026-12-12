@@ -21,7 +21,7 @@
 ### Robustesse : la démo coupera des services
 
 - [ ] **Worker arrêté** (`docker compose stop worker`) : les inscriptions fonctionnent toujours, les messages s'accumulent dans RabbitMQ (visibles sur http://localhost:15672), puis sont tous traités au redémarrage du worker.
-- [ ] **Serveur mail en panne** (`docker compose stop mailpit`) : le message est retenté (voir `retry_strategy` dans `messenger.yaml`), puis atterrit dans la file `failed`. Une fois Mailpit relancé, `messenger:failed:retry` envoie le billet.
+- [x] **Serveur mail en panne** (`docker compose stop mailpit`) : le message est retenté (voir `retry_strategy` dans `messenger.yaml`), puis atterrit dans la file `failed`. Une fois Mailpit relancé, `messenger:failed:retry` envoie le billet.
 - [x] **Pas de doublon** : si un message est retraité (nouvelle tentative, webhook reçu deux fois), le participant ne reçoit pas deux billets différents.
 - [ ] **RabbitMQ en panne** pendant une inscription : quel comportement avez-vous choisi ? Il doit être cohérent et justifié à l'oral.
 
