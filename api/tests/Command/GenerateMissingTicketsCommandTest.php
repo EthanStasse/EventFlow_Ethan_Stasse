@@ -6,7 +6,6 @@ use App\Entity\Event;
 use App\Entity\Registration;
 use App\Entity\Ticket;
 use App\Enum\RegistrationStatus;
-use App\Message\GenerateTicket;
 use App\Tests\Api\ApiTestCase;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
