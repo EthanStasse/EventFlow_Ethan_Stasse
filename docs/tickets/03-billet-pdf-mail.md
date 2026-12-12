@@ -20,7 +20,7 @@
 
 ### Robustesse : la démo coupera des services
 
-- [ ] **Worker arrêté** (`docker compose stop worker`) : les inscriptions fonctionnent toujours, les messages s'accumulent dans RabbitMQ (visibles sur http://localhost:15672), puis sont tous traités au redémarrage du worker.
+- [x] **Worker arrêté** (`docker compose stop worker`) : les inscriptions fonctionnent toujours, les messages s'accumulent dans RabbitMQ (visibles sur http://localhost:15672), puis sont tous traités au redémarrage du worker.
 - [x] **Serveur mail en panne** (`docker compose stop mailpit`) : le message est retenté (voir `retry_strategy` dans `messenger.yaml`), puis atterrit dans la file `failed`. Une fois Mailpit relancé, `messenger:failed:retry` envoie le billet.
 - [x] **Pas de doublon** : si un message est retraité (nouvelle tentative, webhook reçu deux fois), le participant ne reçoit pas deux billets différents.
 - [x] **RabbitMQ en panne** pendant une inscription : quel comportement avez-vous choisi ? Il doit être cohérent et justifié à l'oral.
@@ -28,7 +28,7 @@
 ### Tests
 
 - [x] Test PHPUnit : confirmer une inscription **dépose** bien un message dans le transport `async`. En test, le transport est `in-memory://`, voir `messenger.yaml`.
-- [x] Test PHPUnit du *handler* : il produit un PDF non vide et envoie un mail avec une pièce jointe (`assertEmailCount`, `assertEmailAttachmentCount`...).
+- [x] Test PHPUnit du _handler_ : il produit un PDF non vide et envoie un mail avec une pièce jointe (`assertEmailCount`, `assertEmailAttachmentCount`...).
 
 ## Pistes
 
