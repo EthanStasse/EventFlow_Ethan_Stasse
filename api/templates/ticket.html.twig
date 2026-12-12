@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+    <head>
+        <meta charset="UTF-8">
+        <title>Billet — {{ eventTitle }}</title>
+        <style>
+            body { font-family: Helvetica, Arial, sans-serif; color: #222; }
+            .ticket { width: 100%; border: 2px solid #4a6fa5; border-radius: 8px; padding: 24px; }
+            h1 { font-size: 20px; margin: 0 0 4px; color: #4a6fa5; }
+            .subtitle { font-size: 12px; color: #666; margin-bottom: 16px; }
+            .details { font-size: 13px; line-height: 1.7; }
+            .details strong { display: inline-block; width: 130px; color: #666; font-weight: normal; }
+            .qr { text-align: center; margin-top: 20px; }
+            .qr img { width: 180px; height: 180px; }
+            .qr-id { font-size: 10px; color: #999; font-family: monospace; }
+            .footer { margin-top: 20px; font-size: 10px; color: #999; text-align: center; }
+        </style>
+    </head>
+    <body>
+        <div class="ticket">
+            <h1>{{ eventTitle }}</h1>
+            <div class="subtitle">Billet d'entrée — EventFlow</div>
+            <div class="details">
+                <p><strong>Événement</strong> {{ eventTitle }}</p>
+                <p><strong>Date</strong> {{ startsAt|date('d/m/Y \à H:i') }}</p>
+                <p><strong>Lieu</strong> {{ location }}</p>
+                <p><strong>Participant</strong> {{ participantEmail }}</p>
+            </div>
+            <div class="qr">
+                <img src="{{ qrCode }}" alt="QR code du billet">
+                <div class="qr-id">{{ ticketId }}</div>
+            </div>
+            <div class="footer">Ce billet est personnel : présentez le QR code à l'entrée de l'événement.</div>
+        </div>
+    </body>
+</html>

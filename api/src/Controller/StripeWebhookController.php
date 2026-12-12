@@ -4,8 +4,10 @@ namespace App\Controller;
 
 use App\Entity\Registration;
 use App\Enum\RegistrationStatus;
+use App\Message\GenerateTicket;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Stripe\Event as StripeEvent;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\StripeObject;
@@ -14,6 +16,8 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
 final class StripeWebhookController
@@ -22,8 +26,10 @@ final class StripeWebhookController
     public function __invoke(
         Request $request,
         EntityManagerInterface $entityManager,
+        MessageBusInterface $messageBus,
         #[Autowire('%env(STRIPE_WEBHOOK_SECRET)%')]
         string $webhookSecret,
+        ?LoggerInterface $logger = null,
     ): JsonResponse {
         if ('' === trim($webhookSecret)) {
             return new JsonResponse(
@@ -67,7 +73,7 @@ final class StripeWebhookController
                 return new JsonResponse(['received' => true]);
             }
 
-            $this->processCheckoutEvent($stripeEvent, $entityManager);
+            $paidRegistration = $this->processCheckoutEvent($stripeEvent, $entityManager);
             $entityManager->flush();
             $connection->commit();
         } catch (\Throwable $exception) {
@@ -78,10 +84,27 @@ final class StripeWebhookController
             throw $exception;
         }
 
+        // Après le commit : le worker doit lire une inscription déjà « payée ».
+        // L'idempotence du webhook garantit qu'un événement rejoué ne repasse pas ici.
+        if (null !== $paidRegistration) {
+            try {
+                $messageBus->dispatch(new GenerateTicket($paidRegistration->getId()));
+            } catch (TransportException $exception) {
+                // RabbitMQ en panne : on répond quand même 200 à Stripe (l'événement
+                // est bien traité et idempotent) ; la commande
+                // app:tickets:generate-missing rattrapera la génération du billet.
+                $logger?->warning(sprintf(
+                    'Impossible de déposer GenerateTicket (inscription %d) : RabbitMQ est injoignable (%s).',
+                    (int) $paidRegistration->getId(),
+                    $exception->getMessage(),
+                ));
+            }
+        }
+
         return new JsonResponse(['received' => true]);
     }
 
-    private function processCheckoutEvent(StripeEvent $stripeEvent, EntityManagerInterface $entityManager): void
+    private function processCheckoutEvent(StripeEvent $stripeEvent, EntityManagerInterface $entityManager): ?Registration
     {
         $newStatus = match ($stripeEvent->type) {
             'checkout.session.completed' => RegistrationStatus::PAID,
@@ -91,25 +114,25 @@ final class StripeWebhookController
         };
 
         if (null === $newStatus) {
-            return;
+            return null;
         }
 
         $session = $stripeEvent->data->object ?? null;
         if (!$session instanceof StripeObject) {
-            return;
+            return null;
         }
 
         if (
             RegistrationStatus::PAID === $newStatus
             && 'paid' !== ($session->payment_status ?? null)
         ) {
-            return;
+            return null;
         }
 
         $registrationId = $session->metadata?->registration_id ?? $session->client_reference_id ?? null;
         $sessionId = $session->id ?? null;
         if (!is_string($registrationId) || !ctype_digit($registrationId) || !is_string($sessionId)) {
-            return;
+            return null;
         }
 
         /** @var Registration|null $registration */
@@ -119,12 +142,14 @@ final class StripeWebhookController
             || RegistrationStatus::PENDING_PAYMENT !== $registration->getStatus()
             || $registration->getStripeCheckoutSessionId() !== $sessionId
         ) {
-            return;
+            return null;
         }
 
         $registration->setStatus($newStatus);
         $registration->setExpiresAt(
             RegistrationStatus::PAID === $newStatus ? null : new \DateTimeImmutable(),
         );
+
+        return RegistrationStatus::PAID === $newStatus ? $registration : null;
     }
 }

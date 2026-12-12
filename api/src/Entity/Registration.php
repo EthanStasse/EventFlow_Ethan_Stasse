@@ -36,6 +36,9 @@ class Registration
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $stripeCheckoutSessionId = null;
 
+    #[ORM\OneToOne(mappedBy: 'registration', targetEntity: Ticket::class)]
+    private ?Ticket $ticket = null;
+
     public function __construct()
     {
         $this->createdAt = new \DateTimeImmutable();
@@ -107,6 +110,11 @@ class Registration
     public function getStripeCheckoutSessionId(): ?string
     {
         return $this->stripeCheckoutSessionId;
+    }
+
+    public function getTicket(): ?Ticket
+    {
+        return $this->ticket;
     }
 
     public function setStripeCheckoutSessionId(?string $stripeCheckoutSessionId): static

@@ -6,17 +6,21 @@ use App\Entity\Event;
 use App\Entity\Registration;
 use App\Entity\User;
 use App\Enum\RegistrationStatus;
+use App\Message\GenerateTicket;
 use App\Payment\PaymentGateway;
 use App\Payment\PaymentGatewayException;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Messenger\Exception\TransportException;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
 use Symfony\Component\Security\Http\Attribute\IsGranted;
@@ -95,8 +99,10 @@ final class RegistrationController extends AbstractController
     public function register(
         int $eventId,
         EntityManagerInterface $entityManager,
+        MessageBusInterface $messageBus,
         #[CurrentUser] User $user,
         PaymentGateway $paymentGateway,
+        ?LoggerInterface $logger = null,
     ): JsonResponse {
         try {
             $registration = $entityManager->wrapInTransaction(
@@ -237,6 +243,20 @@ final class RegistrationController extends AbstractController
                 'checkoutUrl' => $checkoutSession->url,
                 'expiresAt' => $registration->getExpiresAt()?->format(DATE_ATOM),
             ], Response::HTTP_CREATED);
+        }
+
+        // Inscription gratuite confirmée : le billet part en asynchrone.
+        // Pour un événement payant, la confirmation (et donc le billet) vient du webhook.
+        try {
+            $messageBus->dispatch(new GenerateTicket($registration->getId()));
+        } catch (TransportException $exception) {
+            // RabbitMQ en panne : l'inscription reste valide, la commande
+            // app:tickets:generate-missing rattrapera la génération du billet.
+            $logger?->warning(sprintf(
+                'Impossible de déposer GenerateTicket (inscription %d) : RabbitMQ est injoignable (%s).',
+                (int) $registration->getId(),
+                $exception->getMessage(),
+            ));
         }
 
         return new JsonResponse([

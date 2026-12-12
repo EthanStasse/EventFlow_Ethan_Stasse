@@ -80,6 +80,15 @@ import { EventItem, EventService, RegistrationItem } from './event.service';
                 {{ registeredEventIds().has(event.id) ? 'Réessayer le paiement' : "S'inscrire" }}
               </button>
             }
+            @if (['confirmed', 'paid'].includes(registeredEventIds().get(event.id)?.status ?? '')) {
+              <button
+                type="button"
+                [disabled]="downloadingTicketIds().has(event.id)"
+                (click)="downloadTicket(event.id)"
+              >
+                Télécharger mon billet
+              </button>
+            }
           </li>
         } @empty {
           <li>Aucun événement pour le moment.</li>
@@ -94,6 +103,7 @@ export class EventList {
     ReadonlyMap<number, Pick<RegistrationItem, 'id' | 'status'>>
   >(new Map());
   protected readonly pendingEventIds = signal<ReadonlySet<number>>(new Set());
+  protected readonly downloadingTicketIds = signal<ReadonlySet<number>>(new Set());
   protected readonly error = signal<string | null>(null);
   protected readonly actionError = signal<string | null>(null);
   protected readonly paymentMessage = signal<string | null>(null);
@@ -186,6 +196,52 @@ export class EventList {
         );
         this.setPending(event.id, false);
       },
+    });
+  }
+
+  protected downloadTicket(eventId: number): void {
+    const registration = this.registeredEventIds().get(eventId);
+    if (registration === undefined || this.downloadingTicketIds().has(eventId)) {
+      return;
+    }
+
+    this.downloadingTicketIds.update((current) => {
+      const next = new Set(current);
+      next.add(eventId);
+      return next;
+    });
+    this.actionError.set(null);
+
+    this.eventService.downloadTicket(registration.id).subscribe({
+      next: (pdf) => {
+        const url = URL.createObjectURL(pdf);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `billet-${registration.id}.pdf`;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        this.setDownloadingTicket(eventId, false);
+      },
+      error: (error: unknown) => {
+        this.actionError.set(
+          error instanceof HttpErrorResponse && error.status === 404
+            ? 'Ton billet n’est pas encore prêt (génération en cours). Réessaie dans un instant.'
+            : 'Impossible de télécharger le billet. Réessaie.',
+        );
+        this.setDownloadingTicket(eventId, false);
+      },
+    });
+  }
+
+  private setDownloadingTicket(eventId: number, downloading: boolean): void {
+    this.downloadingTicketIds.update((current) => {
+      const next = new Set(current);
+      if (downloading) {
+        next.add(eventId);
+      } else {
+        next.delete(eventId);
+      }
+      return next;
     });
   }
 
