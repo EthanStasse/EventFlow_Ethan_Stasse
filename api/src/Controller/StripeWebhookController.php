@@ -11,10 +11,12 @@ use Stripe\Event as StripeEvent;
 use Stripe\Exception\SignatureVerificationException;
 use Stripe\StripeObject;
 use Stripe\Webhook;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 
@@ -27,6 +29,7 @@ final class StripeWebhookController
         MessageBusInterface $messageBus,
         #[Autowire('%env(STRIPE_WEBHOOK_SECRET)%')]
         string $webhookSecret,
+        ?LoggerInterface $logger = null,
     ): JsonResponse {
         if ('' === trim($webhookSecret)) {
             return new JsonResponse(
@@ -84,7 +87,18 @@ final class StripeWebhookController
         // Après le commit : le worker doit lire une inscription déjà « payée ».
         // L'idempotence du webhook garantit qu'un événement rejoué ne repasse pas ici.
         if (null !== $paidRegistration) {
-            $messageBus->dispatch(new GenerateTicket($paidRegistration->getId()));
+            try {
+                $messageBus->dispatch(new GenerateTicket($paidRegistration->getId()));
+            } catch (TransportException $exception) {
+                // RabbitMQ en panne : on répond quand même 200 à Stripe (l'événement
+                // est bien traité et idempotent) ; la commande
+                // app:tickets:generate-missing rattrapera la génération du billet.
+                $logger?->warning(sprintf(
+                    'Impossible de déposer GenerateTicket (inscription %d) : RabbitMQ est injoignable (%s).',
+                    (int) $paidRegistration->getId(),
+                    $exception->getMessage(),
+                ));
+            }
         }
 
         return new JsonResponse(['received' => true]);

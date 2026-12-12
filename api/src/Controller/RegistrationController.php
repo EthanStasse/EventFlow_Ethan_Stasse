@@ -13,11 +13,13 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Routing\Attribute\Route;
 use Symfony\Component\Security\Http\Attribute\CurrentUser;
@@ -100,6 +102,7 @@ final class RegistrationController extends AbstractController
         MessageBusInterface $messageBus,
         #[CurrentUser] User $user,
         PaymentGateway $paymentGateway,
+        ?LoggerInterface $logger = null,
     ): JsonResponse {
         try {
             $registration = $entityManager->wrapInTransaction(
@@ -244,7 +247,17 @@ final class RegistrationController extends AbstractController
 
         // Inscription gratuite confirmée : le billet part en asynchrone.
         // Pour un événement payant, la confirmation (et donc le billet) vient du webhook.
-        $messageBus->dispatch(new GenerateTicket($registration->getId()));
+        try {
+            $messageBus->dispatch(new GenerateTicket($registration->getId()));
+        } catch (TransportException $exception) {
+            // RabbitMQ en panne : l'inscription reste valide, la commande
+            // app:tickets:generate-missing rattrapera la génération du billet.
+            $logger?->warning(sprintf(
+                'Impossible de déposer GenerateTicket (inscription %d) : RabbitMQ est injoignable (%s).',
+                (int) $registration->getId(),
+                $exception->getMessage(),
+            ));
+        }
 
         return new JsonResponse([
             'id' => $registration->getId(),
